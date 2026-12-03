@@ -56,8 +56,15 @@ if page == "① 数据处理与自动训练":
         mode = st.selectbox("选择缺失值处理模式",
                             ["中位数/众数填充 (推荐)", "删除缺失值", "保留缺失值", "混合处理"])
         # ★ 增加评估阈值滑块
-        train_thr = st.slider("模型评估判定阈值 (概率超过此值判定为高风险)", min_value=0.1, max_value=0.9, value=0.4, step=0.01)
-        st.info(f"下调阈值可降低漏诊率（提高召回率）。当前评估阈值：{train_thr}")
+        col_thr1, col_thr2 = st.columns([2, 1])
+        with col_thr1:
+            train_thr_slider = st.slider("模型评估判定阈值 (拖动)", 0.1, 0.9, 0.4, 0.01)
+        with col_thr2:
+            train_thr_input = st.number_input("直接输入阈值", 0.1, 0.9, train_thr_slider, 0.01)
+
+        # 以输入框的数字为准，兼容滑块
+        train_thr = train_thr_input
+        st.info(f"下调阈值可降低漏诊率（提高召回率）。当前评估阈值：{train_thr:.2f}")
 
     if st.button("🚀 开始清洗数据并训练 9 个模型", type="primary", use_container_width=True):
         with st.spinner("正在处理数据并训练模型中，请稍候..."):
@@ -167,9 +174,16 @@ elif page == "③ 新患者智能预测":
     with col1:
         st.subheader("预测设置")
         selected_model = st.selectbox("选择预测模型", list(models.keys()))
-        # ★ 预测阈值滑块
-        pred_thr = st.slider("判定阈值", min_value=0.1, max_value=0.9, value=0.4, step=0.01)
-        st.info(f"当前使用阈值：{pred_thr}。下调阈值可降低漏诊率。")
+        # 预测阈值滑块
+        col_thr1, col_thr2 = st.columns([2, 1])
+        with col_thr1:
+            pred_thr_slider = st.slider("判定阈值 (拖动)", 0.1, 0.9, 0.4, 0.01)
+        with col_thr2:
+            pred_thr_input = st.number_input("直接输入", 0.1, 0.9, pred_thr_slider, 0.01)
+
+        # 以输入框的数字为准
+        pred_thr = pred_thr_input
+        st.info(f"当前使用阈值：{pred_thr:.2f}。下调阈值可降低漏诊率。")
 
     with col2:
         st.subheader("患者数据输入")
