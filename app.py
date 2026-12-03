@@ -39,7 +39,7 @@ page = st.sidebar.radio("请选择功能模块", ["① 数据处理与自动训�
 try:
     raw_df = load_data()
 except Exception as e:
-    st.error(f"❌ 未找到数据文件，请确保 `nhanes_2021_2023_merged.csv` 在当前目录。报错：{e}")
+    st.error(f" 未找到数据文件，请确保 `nhanes_2021_2023_merged.csv` 在当前目录。报错：{e}")
     st.stop()
 
 # ================= 页面 1：数据处理与训练 =================
@@ -52,10 +52,10 @@ if page == "① 数据处理与自动训练":
         st.dataframe(raw_df.head(), height=200)
     with col2:
         st.subheader("2. 数据处理与评估设置")
-        # ★ 补上了“保留缺失值”选项
+        # “保留缺失值”选项
         mode = st.selectbox("选择缺失值处理模式",
                             ["中位数/众数填充 (推荐)", "删除缺失值", "保留缺失值", "混合处理"])
-        # ★ 增加评估阈值滑块
+        # 增加评估阈值滑块
         train_thr = st.slider("模型评估判定阈值 (概率超过此值判定为高风险)", 0.1, 0.9, 0.4, 0.05)
         st.info(f"下调阈值可降低漏诊率（提高召回率）。当前评估阈值：{train_thr}")
 
