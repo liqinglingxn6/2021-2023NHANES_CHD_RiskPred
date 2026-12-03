@@ -25,7 +25,7 @@ plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 
-@st.cache_data
+@st.cache_data(ttl=10) # 设置缓存有效期为 10 秒，10秒后自动重新读取
 def load_data():
     path = "data/nhanes_2021_2023_merged.csv"
     if not os.path.exists(path):
