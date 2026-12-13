@@ -21,7 +21,34 @@ from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
     confusion_matrix, ConfusionMatrixDisplay
 )
-
+FEATURE_DICT = {
+    "SEQN": "患者序列号",
+    "CVD": "结局变量(有无心血管疾病)",
+    "RIDAGEYR": "年龄 (Age)",
+    "female": "性别 (Female)",
+    "RIDRETH1": "种族/族裔 (Race/Ethnicity)",
+    "INDFMPIR": "家庭收入贫困比 (Income-to-Poverty Ratio)",
+    "SMQ020": "吸烟史 (Smoking History)",
+    "SMQ040": "当前吸烟频率 (Smoking Frequency)",
+    "BMXBMI": "体质指数 (BMI)",
+    "Sleep_hours": "平均睡眠时长 (Sleep Hours)",
+    "PA_days": "每周运动天数 (Physical Activity Days)",
+    "SBP_mean": "平均收缩压 (Systolic BP)",
+    "WHtR": "腰高比 (Waist-to-Height Ratio)",
+    "LBXGLU": "空腹血糖 (Fasting Glucose)",
+    "LBXGH": "糖化血红蛋白 (HbA1c)",
+    "LBXTC": "总胆固醇 (Total Cholesterol)",
+    "LBDHDD": "高密度脂蛋白 (HDL)",
+    "LBDLDL": "低密度脂蛋白 (LDL)",
+    "LBXTLG": "甘油三酯 (Triglycerides)",
+    "LBXHSCRP": "C反应蛋白 (CRP)",
+    "hypertension": "高血压史 (Hypertension)",
+    "diabetes": "糖尿病史 (Diabetes)",
+    "eGFR": "估算肾小球滤过率 (eGFR)",
+    "SDMVPSU": "掩蔽方差伪初级抽样单元 (PSU)",
+    "SDMVSTRA": "掩蔽方差分层变量 (Strata)",
+    "WTMEC2YR": "2年体检样本权重 (Sample Weight)"
+}
 st.set_page_config(page_title="NHANES 心脏病智能预测系统", layout="wide")
 
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
@@ -58,8 +85,28 @@ if page == "① 数据处理与自动训练":
 
     col1, col2 = st.columns(2)
     with col1:
-        st.subheader("1. 原始数据预览")
-        st.dataframe(raw_df.head(), height=200)
+        st.subheader("1. 数据预览")
+        preview_mode = st.radio("选择预览数据：", ["原始数据", "清洗后数据"], horizontal=True)
+
+        if preview_mode == "原始数据":
+            df_show = raw_df.head()
+        else:
+            if "processed_df" in st.session_state:
+                df_show = st.session_state["processed_df"].head()
+            else:
+                df_show = None
+                st.info("💡 清洗后的数据尚未生成，请先在右侧点击“开始训练”。")
+
+        if df_show is not None:
+            # ★ 动态生成列配置
+            col_config = {}
+            for col in df_show.columns:
+                # 如果有中文全称，就加上 help 提示
+                help_text = FEATURE_DICT.get(col, "")
+                col_config[col] = st.column_config.TextColumn(help=help_text)
+
+            # 展示表格并传入配置
+            st.dataframe(df_show, height=250, use_container_width=True, column_config=col_config)
     with col2:
         st.subheader("2. 数据处理与评估设置")
         mode = st.selectbox(
@@ -163,7 +210,9 @@ if page == "① 数据处理与自动训练":
 
                 eval_metrics.sort(key=lambda x: x["AUC"], reverse=True)
 
-                # ★ 关键修复：写入 session_state，供页面 ② / ③ 使用
+                # 写入 session_state，供页面 ② / ③ 使用
+                # 把清洗后的数据存入 session_state
+                st.session_state["processed_df"] = df
                 st.session_state["models"] = models
                 st.session_state["eval_metrics"] = eval_metrics
                 st.session_state["test_probs"] = test_probs
@@ -188,12 +237,13 @@ elif page == "② 模型评估与可视化":
         st.warning("⚠️ 请先在「① 数据处理与自动训练」中完成模型训练！")
         st.stop()
 
-    models        = st.session_state["models"]
-    eval_metrics  = st.session_state["eval_metrics"]
-    test_probs    = st.session_state["test_probs"]
-    X_te          = st.session_state["X_te"]
-    y_te          = st.session_state["y_te"]
-    eval_thr      = st.session_state["train_thr"]
+    models = st.session_state["models"]
+    eval_metrics = st.session_state["eval_metrics"]
+    test_probs = st.session_state["test_probs"]
+    X_te = st.session_state["X_te"]
+    y_te = st.session_state["y_te"]
+    eval_thr = st.session_state["train_thr"]
+    use_feats = st.session_state["use_feats"]
 
     st.caption(f"当前评估阈值：**{eval_thr:.2f}**（可在页面 ① 调整后重新训练）")
 
@@ -201,48 +251,123 @@ elif page == "② 模型评估与可视化":
     metrics_df = pd.DataFrame(eval_metrics).round(4)
     st.dataframe(
         metrics_df.style.highlight_max(subset=["AUC", "Recall", "F1", "Accuracy", "Precision"], color="#c6efce"),
-        use_container_width=True, height=380,
+        use_container_width=True, height=250,
     )
 
-    st.subheader("2. ROC 曲线对比")
-    fig, ax = plt.subplots(figsize=(8, 6))
-    for name, prob in test_probs.items():
-        fpr, tpr, _ = roc_curve(y_te, prob)
-        ax.plot(fpr, tpr, label=f"{name} (AUC={auc(fpr, tpr):.3f})")
-    ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
-    ax.set_xlabel("False Positive Rate")
-    ax.set_ylabel("True Positive Rate")
-    ax.set_title("ROC 曲线")
-    ax.legend(loc="lower right", fontsize=8)
-    st.pyplot(fig)
-    plt.close(fig)
+    st.divider()
+    st.subheader("2. 可视化图表画廊")
 
-    st.subheader("3. Precision-Recall 曲线对比")
-    fig, ax = plt.subplots(figsize=(8, 6))
-    for name, prob in test_probs.items():
-        p, r, _ = precision_recall_curve(y_te, prob)
-        ap = average_precision_score(y_te, prob)
-        ax.plot(r, p, label=f"{name} (AP={ap:.3f})")
-    ax.set_xlabel("Recall")
-    ax.set_ylabel("Precision")
-    ax.set_title("Precision-Recall 曲线")
-    ax.legend(loc="lower left", fontsize=8)
-    st.pyplot(fig)
-    plt.close(fig)
+    chart_type = st.selectbox("选择要查看的图表", [
+        "模型ROC曲线", "多模型PR曲线", "混淆矩阵",
+        "特征重要性对比分析", "特征投票排名图"
+    ])
 
-    st.subheader("4. 混淆矩阵")
-    sel_model = st.selectbox("选择要查看的模型", list(models.keys()))
-    prob = test_probs[sel_model]
-    y_pred = (prob >= eval_thr).astype(int)
-    cm = confusion_matrix(y_te, y_pred)
-    fig, ax = plt.subplots(figsize=(5, 4))
-    ConfusionMatrixDisplay(cm, display_labels=["无 CVD", "有 CVD"]).plot(ax=ax, cmap="Blues", colorbar=False)
-    ax.set_title(f"{sel_model} 混淆矩阵（阈值={eval_thr:.2f}）")
-    st.pyplot(fig)
-    plt.close(fig)
+    if chart_type == "模型ROC曲线":
+        fig, ax = plt.subplots(figsize=(8, 6))
+        for name, prob in test_probs.items():
+            fpr, tpr, _ = roc_curve(y_te, prob)
+            ax.plot(fpr, tpr, label=f"{name} (AUC={auc(fpr, tpr):.3f})")
+        ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
+        ax.set_xlabel("False Positive Rate")
+        ax.set_ylabel("True Positive Rate")
+        ax.set_title("ROC 曲线")
+        ax.legend(loc="lower right", fontsize=8)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    elif chart_type == "多模型PR曲线":
+        fig, ax = plt.subplots(figsize=(8, 6))
+        for name, prob in test_probs.items():
+            p, r, _ = precision_recall_curve(y_te, prob)
+            ap = average_precision_score(y_te, prob)
+            ax.plot(r, p, label=f"{name} (AP={ap:.3f})")
+        ax.set_xlabel("Recall")
+        ax.set_ylabel("Precision")
+        ax.set_title("Precision-Recall 曲线")
+        ax.legend(loc="lower left", fontsize=8)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    elif chart_type == "混淆矩阵":
+        sel_model = st.selectbox("选择要查看的模型", list(models.keys()))
+        prob = test_probs[sel_model]
+        y_pred = (prob >= eval_thr).astype(int)
+        cm = confusion_matrix(y_te, y_pred)
+        fig, ax = plt.subplots(figsize=(5, 4))
+        ConfusionMatrixDisplay(cm, display_labels=["无 CVD", "有 CVD"]).plot(ax=ax, cmap="Blues", colorbar=False)
+        ax.set_title(f"{sel_model} 混淆矩阵（阈值={eval_thr:.2f}）")
+        st.pyplot(fig)
+        plt.close(fig)
+
+    elif chart_type == "特征重要性对比分析":
+        from sklearn.feature_selection import SelectKBest, f_classif
+
+        # 直接使用当前训练集的 X_te 的原始特征形式进行动态计算展示
+        X_plot = X_te[use_feats].fillna(0)
+
+        # 用全局数据或当前测试集计算（这里用 X_te 以体现当前评估环境）
+        scaler = StandardScaler()
+        X_scaled = scaler.fit_transform(X_plot)
+
+        f_sel = SelectKBest(f_classif, k="all").fit(X_scaled, y_te)
+        f_scores = f_sel.scores_
+
+        rf = RandomForestClassifier(n_estimators=100, class_weight="balanced", random_state=42)
+        rf.fit(X_scaled, y_te)
+        rf_imp = rf.feature_importances_
+
+        f_scores_norm = f_scores / np.max(f_scores)
+        rf_imp_norm = rf_imp / np.max(rf_imp)
+
+        top_idx = np.argsort(rf_imp)[-15:]
+
+        fig, ax = plt.subplots(figsize=(10, 6))
+        y_pos = np.arange(len(top_idx))
+        ax.barh(y_pos - 0.2, f_scores_norm[top_idx], 0.4, label="归一化 F 值 (线性)", color="#4C72B0")
+        ax.barh(y_pos + 0.2, rf_imp_norm[top_idx], 0.4, label="随机森林重要性 (非线性)", color="#C44E52")
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels([use_feats[i] for i in top_idx])
+        ax.set_xlabel("重要性得分 (归一化)")
+        ax.set_title("Top 15 特征重要性对比评估")
+        ax.legend(loc="lower right")
+        st.pyplot(fig)
+        plt.close(fig)
+
+    elif chart_type == "特征投票排名图":
+        from sklearn.feature_selection import mutual_info_classif
+        from scipy.stats import rankdata
+
+        X_plot = X_te[use_feats].fillna(0)
+        scaler = StandardScaler()
+        X_scaled = scaler.fit_transform(X_plot)
+
+        mi_scores = mutual_info_classif(X_scaled, y_te, random_state=42)
+        rf = RandomForestClassifier(n_estimators=100, random_state=42)
+        rf.fit(X_scaled, y_te)
 
 
-# ================= 页面 3：新患者智能预测 =================
+        def rank_desc(s):
+            return rankdata(-s, method="average")
+
+
+        rank_mi = rank_desc(mi_scores)
+        rank_rf = rank_desc(rf.feature_importances_)
+
+        avg_rank = (rank_mi + rank_rf) / 2
+        top_idx = np.argsort(avg_rank)[:15]
+
+        fig, ax = plt.subplots(figsize=(10, 6))
+        y_pos = np.arange(len(top_idx))
+        ax.barh(y_pos, [len(use_feats) - avg_rank[i] for i in top_idx], color="#55A868")
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels([use_feats[i] for i in top_idx])
+        ax.set_xlabel("综合得分 (基于排名的反向映射，越高越好)")
+        ax.set_title("特征重要性综合排名 (基于互信息与随机森林)")
+        st.pyplot(fig)
+        plt.close(fig)
+
+
+# ================= 页面 3：患者智能预测 =================
 elif page == "③ 新患者智能预测":
     st.title("🩺 新患者风险智能预测")
 
@@ -276,7 +401,7 @@ elif page == "③ 新患者智能预测":
                 st.write("数据预览：")
                 st.dataframe(df_input.head())
 
-                # ★ 关键修复：用训练时确定的 use_feats 对齐列，防止特征错位
+                # 用训练时确定的 use_feats 对齐列，防止特征错位
                 missing = [c for c in use_feats if c not in df_input.columns]
                 if missing:
                     st.error(f"输入文件缺少训练所需特征列：{missing}")
@@ -293,7 +418,11 @@ elif page == "③ 新患者智能预测":
                     df_input["预测结果"] = np.where(preds == 1, "⚠️ 高风险", "✅ 低风险")
 
                     st.success(f"预测完成！(模型={selected_model}，阈值={pred_thr:.2f})")
-                    st.dataframe(df_input[["预测概率", "预测结果"]])
+                    res_config = {
+                        "预测概率": st.column_config.NumberColumn(format="%.4f", help="模型预测患病的绝对概率"),
+                        "预测结果": st.column_config.TextColumn(help="根据设定阈值给出的定性判断")
+                    }
+                    st.dataframe(df_input[["预测概率", "预测结果"]], column_config=res_config, use_container_width=True)
 
                     csv = df_input.to_csv(index=False).encode("utf-8-sig")
                     st.download_button(
