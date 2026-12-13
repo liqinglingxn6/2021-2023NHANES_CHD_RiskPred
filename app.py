@@ -4,7 +4,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import os
-
+import matplotlib.font_manager as fm
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.compose import ColumnTransformer
@@ -49,9 +49,15 @@ FEATURE_DICT = {
     "SDMVSTRA": "掩蔽方差分层变量 (Strata)",
     "WTMEC2YR": "2年体检样本权重 (Sample Weight)"
 }
-st.set_page_config(page_title="NHANES 心脏病智能预测系统", layout="wide")
-
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
+#动态加载上传的字体文件
+font_path = "font.ttf"
+if os.path.exists(font_path):
+    fm.fontManager.addfont(font_path)
+    prop = fm.FontProperties(fname=font_path)
+    plt.rcParams["font.sans-serif"] = [prop.get_name()]
+else:
+    # 退回默认
+    plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 
@@ -259,7 +265,8 @@ elif page == "② 模型评估与可视化":
 
     chart_type = st.selectbox("选择要查看的图表", [
         "模型ROC曲线", "多模型PR曲线", "混淆矩阵",
-        "特征重要性对比分析", "特征投票排名图"
+        "多模型预测概率小提琴图", "特征重要性对比分析", "特征投票排名图",
+        "特征与心脏病关联强度", "目标变量分布", "原始数据缺失值矩阵", "特征相关性热图"
     ])
 
     if chart_type == "模型ROC曲线":
@@ -299,26 +306,37 @@ elif page == "② 模型评估与可视化":
         st.pyplot(fig)
         plt.close(fig)
 
+    # ★ 新增：多模型预测概率小提琴图
+    elif chart_type == "多模型预测概率小提琴图":
+        data = []
+        for name, prob in test_probs.items():
+            for p, y in zip(prob, y_te):
+                data.append({"Model": name, "Prob": p, "Condition": "有心脏病" if y == 1 else "无心脏病"})
+        df_v = pd.DataFrame(data)
+        fig, ax = plt.subplots(figsize=(12, 5))
+        sns.violinplot(data=df_v, x="Model", y="Prob", hue="Condition", split=True, inner="quart",
+                       palette={"无心脏病": "#4C72B0", "有心脏病": "#C44E52"}, ax=ax)
+        ax.set_title("各模型预测概率分布对比")
+        ax.set_ylim(-0.05, 1.05)
+        ax.legend(loc="upper right")
+        st.pyplot(fig)
+        plt.close(fig)
+
     elif chart_type == "特征重要性对比分析":
         from sklearn.feature_selection import SelectKBest, f_classif
 
-        # 直接使用当前训练集的 X_te 的原始特征形式进行动态计算展示
         X_plot = X_te[use_feats].fillna(0)
-
-        # 用全局数据或当前测试集计算（这里用 X_te 以体现当前评估环境）
         scaler = StandardScaler()
         X_scaled = scaler.fit_transform(X_plot)
 
         f_sel = SelectKBest(f_classif, k="all").fit(X_scaled, y_te)
         f_scores = f_sel.scores_
-
         rf = RandomForestClassifier(n_estimators=100, class_weight="balanced", random_state=42)
         rf.fit(X_scaled, y_te)
         rf_imp = rf.feature_importances_
 
         f_scores_norm = f_scores / np.max(f_scores)
         rf_imp_norm = rf_imp / np.max(rf_imp)
-
         top_idx = np.argsort(rf_imp)[-15:]
 
         fig, ax = plt.subplots(figsize=(10, 6))
@@ -352,7 +370,6 @@ elif page == "② 模型评估与可视化":
 
         rank_mi = rank_desc(mi_scores)
         rank_rf = rank_desc(rf.feature_importances_)
-
         avg_rank = (rank_mi + rank_rf) / 2
         top_idx = np.argsort(avg_rank)[:15]
 
@@ -363,6 +380,85 @@ elif page == "② 模型评估与可视化":
         ax.set_yticklabels([use_feats[i] for i in top_idx])
         ax.set_xlabel("综合得分 (基于排名的反向映射，越高越好)")
         ax.set_title("特征重要性综合排名 (基于互信息与随机森林)")
+        st.pyplot(fig)
+        plt.close(fig)
+
+    # 特征与心脏病关联强度
+    elif chart_type == "特征与心脏病关联强度":
+        from scipy.stats import pointbiserialr, chi2_contingency
+
+        df_proc = st.session_state["processed_df"]
+        META = ["SEQN", "CVD", "WTMEC2YR", "SDMVPSU", "SDMVSTRA"]
+        CAT = ["female", "RIDRETH1", "SMQ020", "SMQ040", "hypertension", "diabetes"]
+        CONT = [c for c in df_proc.columns if c not in META and c not in CAT]
+
+
+        def cramers_v(x, y):
+            ct = pd.crosstab(x, y)
+            if ct.size == 0 or min(ct.shape) < 2: return np.nan
+            return np.sqrt(chi2_contingency(ct)[0] / (ct.sum().sum() * (min(ct.shape) - 1)))
+
+
+        cont_r = {col: pointbiserialr(df_proc[col], df_proc["CVD"])[0] for col in CONT if df_proc[col].nunique() > 2}
+        cat_v = {col: cramers_v(df_proc[col], df_proc["CVD"]) for col in CAT if col in df_proc.columns}
+
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+        s1 = pd.Series(cont_r).sort_values()
+        axes[0].barh(s1.index, s1.values, color=["#C44E52" if v > 0 else "#4C72B0" for v in s1.values])
+        axes[0].set_title("连续变量 vs CVD (点二列相关)")
+
+        s2 = pd.Series(cat_v).sort_values()
+        axes[1].barh(s2.index, s2.values, color="#55A868")
+        axes[1].set_title("分类变量 vs CVD (Cramér's V)")
+
+        fig.tight_layout()
+        st.pyplot(fig)
+        plt.close(fig)
+
+    # 目标变量分布 (带数字标注)
+    elif chart_type == "目标变量分布":
+        df_proc = st.session_state["processed_df"]
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+        vc = df_proc["CVD"].value_counts().sort_index()
+        total = len(df_proc)
+
+        axes[0].bar(["无", "有"], vc.values, color=["#4C72B0", "#C44E52"])
+        for i, v in enumerate(vc.values):
+            axes[0].text(i, v, f"{v}\n({v / total * 100:.1f}%)", ha="center", va="bottom", fontsize=10)
+        axes[0].set_title("目标变量分布")
+
+        axes[1].pie(vc.values, labels=["无", "有"], autopct="%1.1f%%", colors=["#4C72B0", "#C44E52"])
+        axes[1].set_title("比例")
+
+        fig.tight_layout()
+        st.pyplot(fig)
+        plt.close(fig)
+
+    # 原始数据缺失值矩阵
+    elif chart_type == "原始数据缺失值矩阵":
+        sample = raw_df.drop(columns=["SEQN", "CVD", "WTMEC2YR", "SDMVPSU", "SDMVSTRA"], errors='ignore').sample(
+            min(1000, len(raw_df)), random_state=42)
+        fig, ax = plt.subplots(figsize=(12, 5))
+        ax.imshow(sample.isna().T.values, aspect="auto", cmap="Greys", interpolation="nearest")
+        ax.set_yticks(range(len(sample.columns)))
+        ax.set_yticklabels(sample.columns, fontsize=8)
+        ax.set_title("原始数据缺失值矩阵 (黑=缺失)")
+        st.pyplot(fig)
+        plt.close(fig)
+
+    # 特征相关性热图
+    elif chart_type == "特征相关性热图":
+        df_proc = st.session_state["processed_df"]
+        META = ["SEQN", "CVD", "WTMEC2YR", "SDMVPSU", "SDMVSTRA"]
+        CAT = ["female", "RIDRETH1", "SMQ020", "SMQ040", "hypertension", "diabetes"]
+        cont_cols = [c for c in df_proc.columns if c not in META and c not in CAT]
+
+        corr = df_proc[cont_cols].corr(method="pearson")
+        fig, ax = plt.subplots(figsize=(10, 8))
+        mask = np.triu(np.ones_like(corr, dtype=bool))
+        sns.heatmap(corr, mask=mask, annot=True, fmt=".2f", cmap="RdBu_r", center=0, square=True, annot_kws={"size": 7},
+                    ax=ax)
+        ax.set_title("Pearson 相关系数矩阵")
         st.pyplot(fig)
         plt.close(fig)
 
