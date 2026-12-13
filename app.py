@@ -422,7 +422,7 @@ elif page == "② 模型评估与可视化":
         vc = df_proc["CVD"].value_counts().sort_index()
         total = len(df_proc)
 
-        axes[0].bar(["无", "有"], vc.values, color=["#4C72B0", "#C44E52"])
+        axes[0].bar(["无CVD", "有CVD"], vc.values, color=["#4C72B0", "#C44E52"])
         for i, v in enumerate(vc.values):
             axes[0].text(i, v, f"{v}\n({v / total * 100:.1f}%)", ha="center", va="bottom", fontsize=10)
         axes[0].set_title("目标变量分布")
