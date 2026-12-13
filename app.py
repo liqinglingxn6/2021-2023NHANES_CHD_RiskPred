@@ -92,27 +92,39 @@ if page == "① 数据处理与自动训练":
     col1, col2 = st.columns(2)
     with col1:
         st.subheader("1. 数据预览")
-        preview_mode = st.radio("选择预览数据：", ["原始数据", "清洗后数据"], horizontal=True)
+        # “描述性统计”选项
+        preview_mode = st.radio("选择预览数据：", ["原始数据", "清洗后数据", "描述性统计"], horizontal=True)
 
         if preview_mode == "原始数据":
             df_show = raw_df.head()
-        else:
+            col_config = {col: st.column_config.TextColumn(help=FEATURE_DICT.get(col, "")) for col in df_show.columns}
+            st.dataframe(df_show, height=250, use_container_width=True, column_config=col_config)
+
+        elif preview_mode == "清洗后数据":
             if "processed_df" in st.session_state:
                 df_show = st.session_state["processed_df"].head()
+                col_config = {col: st.column_config.TextColumn(help=FEATURE_DICT.get(col, "")) for col in
+                              df_show.columns}
+                st.dataframe(df_show, height=250, use_container_width=True, column_config=col_config)
             else:
-                df_show = None
                 st.info("💡 清洗后的数据尚未生成，请先在右侧点击“开始训练”。")
 
-        if df_show is not None:
-            # ★ 动态生成列配置
-            col_config = {}
-            for col in df_show.columns:
-                # 如果有中文全称，就加上 help 提示
-                help_text = FEATURE_DICT.get(col, "")
-                col_config[col] = st.column_config.TextColumn(help=help_text)
+        elif preview_mode == "描述性统计":
+            if "processed_df" in st.session_state:
+                df_proc = st.session_state["processed_df"]
+                # 提取数值型特征进行统计
+                numeric_df = df_proc.select_dtypes(include=[np.number])
+                stats_df = numeric_df.describe().T
 
-            # 展示表格并传入配置
-            st.dataframe(df_show, height=250, use_container_width=True, column_config=col_config)
+                # 重命名统计指标为中文
+                stats_df.columns = ["样本数", "均值", "标准差", "最小值", "25%分位数", "中位数", "75%分位数", "最大值"]
+
+                # 把原来的 index（特征名）转为一列
+                stats_df = stats_df.reset_index().rename(columns={"index": "特征名称"})
+
+                st.dataframe(stats_df.round(2), height=250, use_container_width=True)
+            else:
+                st.info("💡 清洗后的数据尚未生成，请先在右侧点击“开始训练”。")
     with col2:
         st.subheader("2. 数据处理与评估设置")
         mode = st.selectbox(
