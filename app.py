@@ -50,7 +50,7 @@ FEATURE_DICT = {
     "WTMEC2YR": "2年体检样本权重 (Sample Weight)"
 }
 #动态加载上传的字体文件
-font_path = "font.ttf"
+font_path = "simhei.ttf"
 if os.path.exists(font_path):
     fm.fontManager.addfont(font_path)
     prop = fm.FontProperties(fname=font_path)
