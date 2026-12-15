@@ -276,7 +276,12 @@ if page == "① 数据处理与自动训练":
                     })
                     progress.progress(i / len(algos), text=f"已训练 {i}/{len(algos)} 个模型")
 
-                eval_metrics.sort(key=lambda x: x["AUC"], reverse=True)
+                eval_metrics.sort(key=lambda x: (-x["Recall"], -x["AUC"]))
+
+                # ★ 同步重排模型和预测概率字典，使下拉框/图表默认也按 Recall 排序
+                ordered_names = [m["模型"] for m in eval_metrics]
+                models = {k: models[k] for k in ordered_names}
+                test_probs = {k: test_probs[k] for k in ordered_names}
 
                 st.session_state["processed_df"] = df
                 st.session_state["models"] = models
@@ -314,8 +319,8 @@ elif page == "② 模型评估与可视化":
 
     st.caption(f"当前评估阈值：**{eval_thr:.2f}**（可在页面 ① 调整后重新训练）")
 
-    st.subheader("1. 性能排名（按 AUC 降序）")
-    metrics_df = pd.DataFrame(eval_metrics).round(4)
+    st.subheader("1. 性能排名（按 Recall 召回率降序）")
+    metrics_df = pd.DataFrame(eval_metrics).sort_values("Recall", ascending=False).round(4)
     st.dataframe(
         metrics_df.style.highlight_max(subset=["AUC", "Recall", "F1", "Accuracy", "Precision"], color="#c6efce"),
         use_container_width=True, height=250,
@@ -863,9 +868,11 @@ elif page == "⑤ 模型性能对比（静态+动态）":
         met["模型"] = m
         metric_rows.append(met)
     metrics_full = pd.DataFrame(metric_rows).set_index("模型")
-    metrics_full = metrics_full.sort_values("AUC", ascending=False)
-    cols_order = ["AUC", "PR_AUC", "Accuracy", "Precision", "Recall",
-                  "Specificity", "F1", "Balanced_Acc", "Brier", "TP", "FP", "FN", "TN", "阈值"]
+    metrics_full = metrics_full.sort_values(["Recall", "AUC"], ascending=[False, False])
+    metrics_full.insert(0, "排名", range(1, len(metrics_full) + 1))
+    cols_order = ["排名", "模型", "Recall", "AUC", "PR_AUC", "Precision",
+                  "F1", "Accuracy", "Specificity", "Balanced_Acc", "Brier",
+                  "TP", "FP", "FN", "TN", "阈值"]
     metrics_full = metrics_full[[c for c in cols_order if c in metrics_full.columns]]
 
     st.dataframe(
