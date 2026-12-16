@@ -616,10 +616,24 @@ elif page == "③ 新患者智能预测":
                                     use_container_width=True,
                                     hide_index=True,
                                 )
+                                # 单独导出该患者异常指标
+                                single_csv = detail_df[cols_show].to_csv(index=False).encode("utf-8-sig")
+                                pid_val = (
+                                    row["SEQN"]
+                                    if "SEQN" in row.index and pd.notna(row.get("SEQN"))
+                                    else idx + 1
+                                )
+                                st.download_button(
+                                    label="📥 导出该患者异常指标 (CSV)",
+                                    data=single_csv,
+                                    file_name=f"患者_{pid_val}_异常指标.csv",
+                                    mime="text/csv",
+                                    key=f"dl_single_page3_{idx}_{pid_val}",
+                                )
                                 if n_bad > 0:
                                     st.warning("异常指标：" + summarize_bad(flags))
                             else:
-                                st.info("可判定的风险指标列不足。")
+                                st.success("该个体未触发明显临床异常阈值")
 
                     csv = df_input.to_csv(index=False).encode("utf-8-sig")
                     st.download_button(
@@ -824,6 +838,15 @@ elif page == "④ 高风险人群与异常指标明细":
                         use_container_width=True,
                         hide_index=True,
                     )
+                    #  单独导出该患者异常指标
+                    single_csv = df_flags[cols_show].to_csv(index=False).encode("utf-8-sig")
+                    st.download_button(
+                        label="📥 导出该患者异常指标 (CSV)",
+                        data=single_csv,
+                        file_name=f"患者_{r['SEQN']}_异常指标.csv",
+                        mime="text/csv",
+                        key=f"dl_single_page4_{source}_{i}_{r['SEQN']}",
+                    )
                     if n_bad > 0:
                         st.warning("异常风险指标：" + r["异常指标摘要"])
                     else:
@@ -953,7 +976,7 @@ elif page == "⑤ 模型性能对比（静态+动态）":
                 ax3.grid(alpha=0.3)
 
                 ax4 = fig.add_subplot(gs[1, 1])
-                best_m = sub_m.sort_values("AUC", ascending=False).index[0]
+                best_m = sub_m.sort_values(["Recall", "AUC"], ascending=[False, False]).index[0]
                 y_pred = (np.asarray(test_probs[best_m]) >= cmp_thr).astype(int)
                 cm = confusion_matrix(y_te, y_pred)
                 ConfusionMatrixDisplay(cm, display_labels=["无CVD", "有CVD"]).plot(
