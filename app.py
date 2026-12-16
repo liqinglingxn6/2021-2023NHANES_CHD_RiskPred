@@ -88,7 +88,7 @@ def load_data():
     return pd.read_csv(path)
 
 
-st.sidebar.title("CVD预测模型")
+st.sidebar.title("CVD预测风险模型")
 page = st.sidebar.radio(
     "请选择功能模块",
     [
