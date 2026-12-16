@@ -609,7 +609,12 @@ elif page == "③ 新患者智能预测":
                             detail_df = pd.DataFrame(flags)
                             if not detail_df.empty:
                                 def _hl(r):
-                                    return ["background-color:#ffd6d6;color:#b00020" if r["是否异常"] else "" for _ in r]
+                                    is_bad = bool(r.get("是否异常", False))
+                                    return [
+                                        "background-color:#ffd6d6;color:#b00020"
+                                        if is_bad else ""
+                                        for _ in r
+                                    ]
                                 cols_show = ["指标", "当前值", "正常参考", "异常标准", "严重度", "状态"]
                                 st.dataframe(
                                     detail_df[cols_show].style.apply(_hl, axis=1),
@@ -826,10 +831,12 @@ elif page == "④ 高风险人群与异常指标明细":
                     df_flags = pd.DataFrame(flags)
                     cols_show = ["指标", "当前值", "正常参考", "异常标准", "严重度", "状态"]
 
+
                     def _hl(row):
+                        is_bad = bool(row.get("是否异常", False))
                         return [
                             "background-color:#ffd6d6;color:#b00020;font-weight:bold"
-                            if row["是否异常"] else ""
+                            if is_bad else ""
                             for _ in row
                         ]
 
